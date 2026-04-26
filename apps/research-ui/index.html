@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIP Research Platform</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="header">
+  <span class="wordmark">MIP Research Platform</span>
+  <span class="badge">v0.2.0</span>
+  <div id="run-selector">
+    <select id="run-select" onchange="onRunChange(this.value)">
+      <option value="">— select a run —</option>
+    </select>
+  </div>
+  <button class="btn" onclick="openModal()">Run New Analysis</button>
+</div>
+
+<div id="main">
+  <div id="api-banner" style="display:none">
+    <p>API server not running. Start with: <code>python -m mip.server.api</code></p>
+    <button class="btn btn-outline" onclick="dismissBanner()">Dismiss</button>
+  </div>
+
+  <div id="progress-terminal">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <span style="font-size:12px;font-weight:700;color:var(--accent-purple)">ANALYSIS IN PROGRESS</span>
+      <span id="progress-pct" style="font-size:12px;color:var(--text-secondary)">0%</span>
+    </div>
+    <div id="progress-log"></div>
+    <div id="progress-bar-wrap"><div id="progress-bar"></div></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Run Overview</div>
+    <div id="metric-cards">
+      <div class="metric-card"><div class="metric-label">Circuit Size</div><div class="metric-value" id="m-circuit">—</div><div class="metric-sub">components</div></div>
+      <div class="metric-card"><div class="metric-label">Faithfulness</div><div class="metric-value" id="m-faith">—</div><div class="metric-sub" id="m-faith-ci"></div></div>
+      <div class="metric-card"><div class="metric-label">Compression</div><div class="metric-value" id="m-compress">—</div><div class="metric-sub">of model</div></div>
+      <div class="metric-card"><div class="metric-label">PAC ε</div><div class="metric-value" id="m-pac">—</div><div class="metric-sub" id="m-pac-delta"></div></div>
+      <div class="metric-card"><div class="metric-label">Runtime</div><div class="metric-value" id="m-runtime">—</div><div class="metric-sub">seconds</div></div>
+    </div>
+  </div>
+
+  <div class="section card">
+    <div class="section-title">Activation Patching Heatmap</div>
+    <div class="heatmap-toggle">
+      <button class="toggle-btn active" id="btn-heads" onclick="switchHeatmapView('head')">Heads</button>
+      <button class="toggle-btn" id="btn-mlp" onclick="switchHeatmapView('mlp')">MLP</button>
+    </div>
+    <div id="heatmap-wrap">
+      <svg id="heatmap-svg"></svg>
+    </div>
+    <div class="heatmap-tooltip" id="heatmap-tip"></div>
+  </div>
+
+  <div id="two-col" class="section">
+    <div class="card">
+      <div class="section-title">Logit Lens — Target Token Probability by Layer</div>
+      <div class="chart-container"><canvas id="logit-lens-chart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="section-title">Direct Logit Attribution — Top Contributors</div>
+      <div class="chart-container"><canvas id="dla-chart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="section card">
+    <div class="section-title">Circuit Graph</div>
+    <div id="circuit-graph-wrap">
+      <svg id="circuit-svg"></svg>
+      <div class="node-detail" id="node-detail">
+        <div id="node-detail-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section card">
+    <div class="section-title">
+      Research Report
+      <button class="btn btn-outline copy-btn" style="float:right;margin-top:-4px" onclick="copyReport()">Copy Markdown</button>
+    </div>
+    <div id="report-sections"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <h2>Run New Analysis</h2>
+    <div class="form-group">
+      <label>Model Name</label>
+      <input type="text" id="cfg-model" value="gpt2" placeholder="gpt2, meta-llama/Meta-Llama-3-8B …">
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-outline" style="font-size:11px;padding:3px 8px" onclick="setModel('gpt2')">gpt2</button>
+        <button class="btn btn-outline" style="font-size:11px;padding:3px 8px" onclick="setModel('gpt2-xl')">gpt2-xl</button>
+        <button class="btn btn-outline" style="font-size:11px;padding:3px 8px" onclick="setModel('meta-llama/Meta-Llama-3-8B')">Llama-3-8B</button>
+        <button class="btn btn-outline" style="font-size:11px;padding:3px 8px" onclick="setModel('Qwen/Qwen2.5-7B-Instruct')">Qwen-2.5</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Task</label>
+      <select id="cfg-task">
+        <option value="ioi">Indirect Object Identification (IOI)</option>
+        <option value="greater_than">Greater Than</option>
+        <option value="docstring">Docstring Completion</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>N Examples: <span id="n-label">50</span></label>
+      <input type="range" id="cfg-n" min="20" max="500" value="50" oninput="document.getElementById('n-label').textContent=this.value">
+    </div>
+    <div class="form-group">
+      <label>Solver</label>
+      <div class="radio-group">
+        <input type="radio" name="solver" id="s-beam" value="beam" checked><label for="s-beam">Beam</label>
+        <input type="radio" name="solver" id="s-greedy" value="greedy"><label for="s-greedy">Greedy</label>
+        <input type="radio" name="solver" id="s-evo" value="evolutionary"><label for="s-evo">Evolutionary</label>
+        <input type="radio" name="solver" id="s-all" value="all"><label for="s-all">All</label>
+      </div>
+    </div>
+    <div class="form-group">
+      <div class="toggle-wrap">
+        <div class="toggle-switch" id="toggle-4bit" onclick="this.classList.toggle('on')"></div>
+        <span>Load in 4-bit (bitsandbytes)</span>
+      </div>
+    </div>
+    <div class="form-group">
+      <div class="toggle-wrap">
+        <div class="toggle-switch" id="toggle-sae" onclick="this.classList.toggle('on')"></div>
+        <span>Run SAE Feature Analysis</span>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="startAnalysis()">Start Analysis</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
